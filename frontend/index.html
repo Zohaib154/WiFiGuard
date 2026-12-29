@@ -1,0 +1,140 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/><meta name="color-scheme" content="light dark"/><title>WiFiGuard</title><style>
+/* Contrast (WCAG AA): body/muted/link/placeholder/disabled text >=4.5:1 on bg/surface/card/active/hover in both themes; dots, control borders (--line-strong) and focus >=3:1. --line is decorative separators only. */
+:root{--bg:#f4f3ef;--surface:#eceae5;--card:#fff;--ink:#1d1d1b;--muted:#59574f;--line:#d0cec5;--line-strong:#86837a;--ok:#43684d;--ok-halo:rgb(67 104 77/.18);--bad:#9a4a3e;--warn:#8a5f14;--link:#1f5fa8;--disabled-bg:#eceae5;--disabled-fg:#59574f;--accent:#1d1d1b;--on:#fff;--hover:rgb(0 0 0/.04);--active:#e4e2dc;--ease:cubic-bezier(.22,1,.36,1)}
+@media(prefers-color-scheme:dark){:root{--bg:#161614;--surface:#232320;--card:#232320;--ink:#f6f5f0;--muted:#bcbab0;--line:#45443e;--line-strong:#7d7b72;--ok:#a5c9b0;--ok-halo:rgb(165 201 176/.22);--bad:#e0a99f;--warn:#d9a441;--link:#9ec5ef;--disabled-bg:#2f2f2b;--disabled-fg:#bcbab0;--accent:#f6f5f0;--on:#161614;--hover:rgb(255 255 255/.06);--active:#2f2f2b}}
+a{color:var(--link);text-underline-offset:2px}
+::placeholder{color:var(--muted);opacity:1}
+button:disabled,input:disabled,[aria-disabled="true"]{background:var(--disabled-bg);color:var(--disabled-fg);border-color:var(--line-strong);opacity:1;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+::selection{background:var(--accent);color:var(--on)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;cursor:pointer;transition:transform .12s var(--ease),background .15s}button:active{transform:scale(.97)}
+.app{display:flex;min-height:100vh}
+/* Ella-style drawer */
+.drawer{width:260px;flex:0 0 260px;background:var(--surface);border-right:1px solid var(--line);padding:14px 10px;display:flex;flex-direction:column;gap:2px;position:sticky;top:0;height:100vh}
+.brand{display:flex;align-items:center;gap:10px;padding:6px 10px 16px;font-weight:650;font-size:17px}
+.mark{width:30px;height:30px;border-radius:50%;border:2px solid var(--ink);display:grid;place-items:center}.mark i{width:8px;height:8px;border-radius:50%;background:var(--ink)}
+.nav button{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:0;border-radius:10px;background:none;color:var(--ink);text-align:left}
+.nav button:hover{background:var(--hover)}.nav button.on{background:var(--active);font-weight:600}
+.nav svg{width:18px;height:18px;flex:0 0 auto}.sec{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:16px 10px 6px}
+.foot{margin-top:auto;padding:10px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+.main{flex:1;min-width:0}
+.topbar{display:flex;align-items:center;gap:12px;padding:14px 22px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+.topbar h1{font-size:17px;margin:0;font-weight:650}.topbar .sp{flex:1}
+.btn{border:1px solid var(--line-strong);background:var(--card);color:var(--ink);border-radius:10px;padding:8px 14px}
+.btn.primary{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:600}
+.wrap{max-width:1100px;margin:0 auto;padding:22px}
+.view{display:none;animation:fade .35s var(--ease)}.view.on{display:block}
+@keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+h2{font-size:22px;margin:0 0 4px}.sub{color:var(--muted);margin:0 0 18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.card h3{margin:0 0 4px;font-size:15px}.muted{color:var(--muted);font-size:13px}
+.stat{font-size:26px;font-weight:650}.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;word-break:break-all}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 9px;border-radius:99px;background:var(--surface);border:1px solid var(--line-strong)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}.dot.ok{background:var(--ok);box-shadow:0 0 0 4px var(--ok-halo)}.dot.bad{background:var(--bad)}.dot.warn{background:var(--warn)}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.row .sp{flex:1}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}.chips button{border:1px solid var(--line-strong);background:var(--card);color:var(--ink);border-radius:99px;padding:6px 13px}.chips button.on{background:var(--accent);color:var(--on)}
+.search{width:100%;padding:11px 14px;border:1px solid var(--line-strong);border-radius:12px;background:var(--card);color:var(--ink);margin-bottom:12px;font:inherit}
+.tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);margin-bottom:16px}.tabs button{border:0;background:none;color:var(--muted);padding:10px 13px;border-bottom:2px solid transparent;white-space:nowrap}.tabs button.on{color:var(--ink);border-color:var(--ink);font-weight:600}
+.list{display:grid;gap:10px}.item{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.hidden{display:none!important}
+.progress{display:flex;gap:14px;align-items:center;margin:14px 0}.ring svg{transform:rotate(-90deg)}.ring .bg{stroke:var(--line-strong)}.ring .fg{stroke:var(--ink);stroke-dasharray:100;transition:stroke-dashoffset .3s var(--ease)}
+.pct{font-size:20px;font-weight:650}
+.bottomnav{display:none}
+@media(max-width:760px){
+ .drawer{display:none}.grid{grid-template-columns:1fr 1fr}.stat{font-size:21px}.wrap{padding:16px 14px 96px}.topbar{padding:12px 14px}
+ .bottomnav{display:flex;position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));background:var(--card);border:1px solid var(--line-strong);border-radius:18px;padding:6px;z-index:9;box-shadow:0 8px 28px rgb(0 0 0/.12)}
+ .bottomnav button{flex:1;border:0;background:none;color:var(--muted);border-radius:12px;padding:7px 2px;font-size:11px;display:grid;justify-items:center;gap:2px}
+ .bottomnav button.on{background:var(--active);color:var(--ink);font-weight:600}.bottomnav svg{width:19px;height:19px}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.hero{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px;margin-bottom:12px}
+.big{font-size:34px;font-weight:700;line-height:1.1}.bar{height:10px;background:var(--surface);border:1px solid var(--line-strong);border-radius:99px;overflow:hidden;margin:10px 0}.bar i{display:block;height:100%;background:var(--ok);border-radius:99px}
+.btn.danger{background:var(--bad);color:#fff;border-color:var(--bad);font-weight:650}
+@media(prefers-color-scheme:dark){.btn.danger{color:#161614}}
+.toggle{width:48px;height:28px;border-radius:99px;border:1px solid var(--line-strong);background:var(--accent);position:relative;flex:0 0 auto}.toggle i{position:absolute;right:3px;top:3px;width:20px;height:20px;border-radius:50%;background:var(--on)}
+.score{font-size:30px;font-weight:700}.timeline{display:grid;gap:0}.timeline .item{border-radius:0;border-left:0;border-right:0;border-top:0}.timeline .item:last-child{border-bottom:0}
+</style></head><body>
+<div class="app">
+<aside class="drawer"><div class="brand"><span class="mark"><i></i></span>WiFiGuard</div>
+<nav class="nav" id="sideNav"></nav><div class="sec">Session</div>
+<nav class="nav"><button type="button" onclick="show('workers')"><span class="dot ok"></span>Worker 1 · Running</button>
+<button type="button" onclick="show('workers')"><span class="dot ok"></span>Worker 2 · Running</button>
+<button type="button" onclick="show('workers')"><span class="dot warn"></span>Worker 3 · Joining</button></nav>
+<div class="foot">Host mode · This phone<br/>BLE coordination, Wi-Fi free for lab test</div></aside>
+<div class="main">
+<header class="topbar"><span class="mark"><i></i></span><h1 id="pageTitle">Dashboard</h1><span class="sp"></span>
+<span class="pill"><span class="dot ok"></span>Host running</span>
+<button type="button" class="btn primary" onclick="show('session')">New Session</button></header>
+<main class="wrap">
+
+<section class="view on" id="v-dashboard"><h2>Host Dashboard</h2><p class="sub">Local simulator session. Workers connect over Bluetooth, like LocalSend, so Wi-Fi stays free for the ESP lab network.</p>
+<div class="hero"><div class="row"><div><div class="muted">Combined simulator rate</div><div class="big">1,248 <span style="font-size:16px">tests/sec</span></div></div><span class="sp"></span><span class="pill"><span class="dot ok"></span>Running</span></div>
+<div class="bar"><i style="width:64%"></i></div><div class="row muted"><span>64% complete</span><span class="sp"></span><span>Elapsed 04:12 · ETA 02:21</span></div>
+<div class="row" style="margin-top:14px"><button type="button" class="btn">Pause</button><button type="button" class="btn">Continue</button><button type="button" class="btn danger">Stop All</button></div></div>
+<div class="grid">
+<div class="card"><div class="muted">Workers</div><div class="stat">2 / 3</div><div class="muted">1 joining, benchmark pending</div></div>
+<div class="card"><div class="muted">Tasks done</div><div class="stat">128</div><div class="muted">72 pending</div></div>
+<div class="card"><div class="muted">BLE latency</div><div class="stat">38 ms</div><div class="muted">Stable</div></div>
+<div class="card"><div class="muted">Lockout detection</div><div class="stat">On</div><div class="muted">No lockout in simulator</div></div></div>
+<div class="card"><h3>Live workers</h3><div class="list" style="margin-top:10px">
+<div class="item"><span class="dot ok"></span><div style="flex:1"><b>Worker 1</b> <span class="pill">Running</span><div class="muted">712 tests/sec · Battery 81% · Cool</div></div><button type="button" class="btn" onclick="show('workers')">Open</button></div>
+<div class="item"><span class="dot ok"></span><div style="flex:1"><b>Worker 2</b> <span class="pill">Running</span><div class="muted">536 tests/sec · Battery 67% · Warm</div></div><button type="button" class="btn" onclick="show('workers')">Open</button></div></div></div></section>
+
+<section class="view" id="v-workers"><h2>Workers</h2><p class="sub">Approve joining phones. Every new worker is benchmarked automatically before work is assigned.</p>
+<div class="card" style="margin-bottom:12px"><div class="row"><span class="dot warn"></span><div style="flex:1"><b>Worker 3 wants to join</b><div class="muted">Bluetooth device nearby · Benchmark will run after approval</div></div>
+<button type="button" class="btn primary">Approve</button><button type="button" class="btn">Reject</button></div></div>
+<div class="list">
+<div class="item"><span class="dot ok"></span><div style="flex:1"><b>Worker 1</b> <span class="pill">Running</span><div class="muted">Benchmark 92 · 712 tests/sec · BLE 31 ms · Battery 81% · Cool</div><div class="bar"><i style="width:57%"></i></div><div class="muted">57% of session work</div></div></div>
+<div class="item"><span class="dot ok"></span><div style="flex:1"><b>Worker 2</b> <span class="pill">Running</span><div class="muted">Benchmark 74 · 536 tests/sec · BLE 45 ms · Battery 67% · Warm</div><div class="bar"><i style="width:43%"></i></div><div class="muted">43% of session work</div></div></div>
+<div class="item"><span class="dot"></span><div style="flex:1"><b>Worker 4</b> <span class="pill">Disconnected</span><div class="muted">Task recovered and reassigned safely</div></div><button type="button" class="btn">Remove</button></div></div></section>
+
+<section class="view" id="v-session"><h2>New Session</h2><p class="sub">Own ESP lab network and local simulator only. No real router password guessing.</p>
+<div class="grid">
+<div class="card"><h3>ESP Lab Network</h3><p class="muted">Your own test network for real handshake timing.</p><div class="mono">WiFiGuard-Lab</div><p><span class="pill"><span class="dot ok"></span>Detected</span></p></div>
+<div class="card"><h3>Simulator</h3><p class="muted">Large range, multiple workers, measured time.</p><div class="mono">8-digit test range</div><p><span class="pill">Local only</span></p></div>
+<div class="card"><h3>Worker Mode</h3><p class="muted">Join a Host over Bluetooth.</p><button type="button" class="btn">Find Host</button></div></div>
+<div class="card"><h3>Session settings</h3><div class="list" style="margin-top:10px">
+<div class="item">Router lockout detection<span class="sp"></span><span class="toggle"><i></i></span></div>
+<div class="item">Auto benchmark new workers<span class="sp"></span><span class="toggle"><i></i></span></div>
+<div class="item">Adaptive workload by speed<span class="sp"></span><span class="toggle"><i></i></span></div>
+<div class="item">Battery and thermal protection<span class="sp"></span><span class="toggle"><i></i></span></div></div>
+<div class="row" style="margin-top:14px"><button type="button" class="btn primary" onclick="show('dashboard')">Start Session</button>
+<button type="button" class="btn">Save Setup</button></div></div></section>
+
+<section class="view" id="v-report"><h2>Report</h2><p class="sub">Security result with clear fix suggestions for the viva and demo.</p>
+<div class="grid">
+<div class="card"><div class="muted">Security score</div><div class="score">42 / 100</div><div class="muted">Weak test password pattern</div></div>
+<div class="card"><div class="muted">Estimated simulator time</div><div class="score">46 days</div><div class="muted">5 workers, 8-digit range</div></div>
+<div class="card"><div class="muted">With lockout</div><div class="score">Much slower</div><div class="muted">Rate limit changes the result</div></div></div>
+<div class="card"><h3>Fix suggestions</h3><div class="list" style="margin-top:10px">
+<div class="item">Use a long, unique Wi-Fi password</div><div class="item">Prefer WPA3 where supported</div>
+<div class="item">Turn WPS off</div><div class="item">Keep router firmware updated</div>
+<div class="item">Enable lockout / rate limiting</div></div>
+<div class="row" style="margin-top:14px"><button type="button" class="btn primary">Export PDF</button><button type="button" class="btn">Export CSV</button></div></div>
+<div class="card" style="margin-top:12px"><h3>Activity</h3><div class="timeline">
+<div class="item">Worker 1 joined and benchmark completed</div><div class="item">Worker 2 joined during session</div>
+<div class="item">Task recovered after disconnect</div><div class="item">Lockout detection checked</div></div></div></section>
+
+<section class="view" id="v-settings"><h2>Settings</h2><p class="sub">Host behaviour and safety boundary.</p>
+<div class="list">
+<div class="item">Host name<span class="sp"></span><span class="muted">WiFiGuard Host</span></div>
+<div class="item">Join approval required<span class="sp"></span><span class="toggle"><i></i></span></div>
+<div class="item">Foreground service<span class="sp"></span><span class="pill">On</span></div>
+<div class="item">Dashboard refresh<span class="sp"></span><span class="muted">Every 1 second</span></div>
+<div class="item">Safety scope<span class="sp"></span><span class="muted">Simulator + own ESP lab only</span></div>
+<div class="item">About WiFiGuard<span class="sp"></span><span class="muted">University project by Zohaib Asghar</span></div></div></section>
+</main></div></div>
+<nav class="bottomnav" id="bottomNav"></nav>
+<script>
+const ICONS={dashboard:'<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',workers:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.8-5.5 6.5-5.5S14.5 16.5 15.5 20M16 5.5a3.5 3.5 0 0 1 0 6M18.5 14.8c1.6.8 2.7 2.4 3.2 5.2"/>',session:'<path d="M12 5v14M5 12h14"/>',report:'<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h6M9 16h6"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>'};
+const NAV=[['dashboard','Dashboard'],['workers','Workers'],['session','Session'],['report','Report'],['settings','Settings']];
+function icon(k){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICONS[k]+'</svg>'}
+document.getElementById('sideNav').innerHTML=NAV.map(n=>'<button type="button" data-v="'+n[0]+'" onclick="show(\''+n[0]+'\')">'+icon(n[0])+n[1]+'</button>').join('');
+document.getElementById('bottomNav').innerHTML=NAV.map(n=>'<button type="button" data-v="'+n[0]+'" onclick="show(\''+n[0]+'\')">'+icon(n[0])+n[1]+'</button>').join('');
+function show(v){document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));document.querySelectorAll('[data-v]').forEach(e=>e.classList.toggle('on',e.dataset.v===v));const t=NAV.find(n=>n[0]===v);document.getElementById('pageTitle').textContent=t?t[1]:'WiFiGuard';window.scrollTo(0,0)}
+show(new URLSearchParams(location.search).get('screen')||'dashboard');
+</script>
+</body></html>
