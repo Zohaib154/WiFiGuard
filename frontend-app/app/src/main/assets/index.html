@@ -55,86 +55,344 @@ h2{font-size:22px;margin:0 0 4px}.sub{color:var(--muted);margin:0 0 18px}
 .btn.danger{background:var(--bad);color:#fff;border-color:var(--bad);font-weight:650}
 @media(prefers-color-scheme:dark){.btn.danger{color:#161614}}
 .toggle{width:48px;height:28px;border-radius:99px;border:1px solid var(--line-strong);background:var(--accent);position:relative;flex:0 0 auto}.toggle i{position:absolute;right:3px;top:3px;width:20px;height:20px;border-radius:50%;background:var(--on)}
+.item.sel{border-color:var(--ok);box-shadow:0 0 0 1px var(--ok)}
+.btn{min-height:44px}
+.item .btn{flex:0 0 auto}
+.rolebanner{border:1px solid var(--ok);background:var(--card);border-radius:16px;padding:16px;margin-bottom:12px}
 .score{font-size:30px;font-weight:700}.timeline{display:grid;gap:0}.timeline .item{border-radius:0;border-left:0;border-right:0;border-top:0}.timeline .item:last-child{border-bottom:0}
 </style></head><body>
 <div class="app">
 <aside class="drawer"><div class="brand"><span class="mark"><i></i></span>WiFiGuard</div>
-<nav class="nav" id="sideNav"></nav><div class="sec">Session</div>
-<nav class="nav"><button type="button" onclick="show('workers')"><span class="dot ok"></span>Worker 1 · Running</button>
-<button type="button" onclick="show('workers')"><span class="dot ok"></span>Worker 2 · Running</button>
-<button type="button" onclick="show('workers')"><span class="dot warn"></span>Worker 3 · Joining</button></nav>
-<div class="foot">Host mode · This phone<br/>BLE coordination, Wi-Fi free for lab test</div></aside>
+<nav class="nav" id="sideNav"></nav><div class="sec">Live</div><div id="sideLive" class="foot" style="border:0;margin:0"></div>
+<div class="foot" id="sideFoot">Loading device…</div></aside>
 <div class="main">
 <header class="topbar"><span class="mark"><i></i></span><h1 id="pageTitle">Dashboard</h1><span class="sp"></span>
-<span class="pill"><span class="dot ok"></span>Host running</span>
+<span class="pill" id="hostPill">…</span>
 <button type="button" class="btn primary" onclick="show('session')">New Session</button></header>
 <main class="wrap">
+<div id="errBox"></div>
 
-<section class="view on" id="v-dashboard"><h2>Host Dashboard</h2><p class="sub">Local simulator session. Workers connect over Bluetooth, like LocalSend, so Wi-Fi stays free for the ESP lab network.</p>
-<div class="hero"><div class="row"><div><div class="muted">Combined simulator rate</div><div class="big">1,248 <span style="font-size:16px">tests/sec</span></div></div><span class="sp"></span><span class="pill"><span class="dot ok"></span>Running</span></div>
-<div class="bar"><i style="width:64%"></i></div><div class="row muted"><span>64% complete</span><span class="sp"></span><span>Elapsed 04:12 · ETA 02:21</span></div>
-<div class="row" style="margin-top:14px"><button type="button" class="btn">Pause</button><button type="button" class="btn">Continue</button><button type="button" class="btn danger">Stop All</button></div></div>
-<div class="grid">
-<div class="card"><div class="muted">Workers</div><div class="stat">2 / 3</div><div class="muted">1 joining, benchmark pending</div></div>
-<div class="card"><div class="muted">Tasks done</div><div class="stat">128</div><div class="muted">72 pending</div></div>
-<div class="card"><div class="muted">BLE latency</div><div class="stat">38 ms</div><div class="muted">Stable</div></div>
-<div class="card"><div class="muted">Lockout detection</div><div class="stat">On</div><div class="muted">No lockout in simulator</div></div></div>
-<div class="card"><h3>Live workers</h3><div class="list" style="margin-top:10px">
-<div class="item"><span class="dot ok"></span><div style="flex:1"><b>Worker 1</b> <span class="pill">Running</span><div class="muted">712 tests/sec · Battery 81% · Cool</div></div><button type="button" class="btn" onclick="show('workers')">Open</button></div>
-<div class="item"><span class="dot ok"></span><div style="flex:1"><b>Worker 2</b> <span class="pill">Running</span><div class="muted">536 tests/sec · Battery 67% · Warm</div></div><button type="button" class="btn" onclick="show('workers')">Open</button></div></div></div></section>
+<section class="view on" id="v-dashboard"><h2 id="dashTitle">Host Dashboard</h2>
+<p class="sub" id="dashSub">Real data only. Workers connect over Bluetooth so Wi-Fi stays free for the ESP lab network.</p>
+<div id="roleBanner"></div>
+<div class="hero"><div class="muted" id="dMode" style="margin-bottom:6px">No session yet</div><div class="row"><div><div class="muted">Measured simulator rate</div>
+<div class="big"><span id="dRate">0</span> <span style="font-size:16px">tests/sec</span></div></div>
+<span class="sp"></span><span class="pill" id="dState">IDLE</span></div>
+<div class="bar"><i id="dBar" style="width:0%"></i></div>
+<div class="row muted"><span id="dPct">0% complete</span><span class="sp"></span><span id="dTime"></span></div>
+<div class="row" id="hostSessionControls" style="margin-top:14px">
+<button type="button" class="btn" onclick="call('pauseSession')">Pause</button>
+<button type="button" class="btn" onclick="call('continueSession')">Continue</button>
+<button type="button" class="btn danger" onclick="call('stopAll')">Stop All</button></div></div>
+<div class="grid" id="dCards"></div>
+<div class="card" id="liveWorkersCard"><h3>Live workers</h3><div class="list" id="dWorkers" style="margin-top:10px"></div></div>
+<div class="card" style="margin-top:12px"><h3>This phone</h3><div id="dDevice" class="muted" style="margin-top:8px"></div>
+<div class="row" style="margin-top:12px">
+<button type="button" class="btn primary" id="hostBtn" onclick="toggleHost()">Start Host</button>
+<button type="button" class="btn danger hidden" id="workerDisconnectBtn" onclick="call('disconnectWorker')">Disconnect from Host</button>
+<button type="button" class="btn" onclick="call('runBenchmark')">Run Benchmark</button>
+<button type="button" class="btn" onclick="call('requestPermissions')">Permissions</button></div></div>
+</section>
 
-<section class="view" id="v-workers"><h2>Workers</h2><p class="sub">Approve joining phones. Every new worker is benchmarked automatically before work is assigned.</p>
-<div class="card" style="margin-bottom:12px"><div class="row"><span class="dot warn"></span><div style="flex:1"><b>Worker 3 wants to join</b><div class="muted">Bluetooth device nearby · Benchmark will run after approval</div></div>
-<button type="button" class="btn primary">Approve</button><button type="button" class="btn">Reject</button></div></div>
-<div class="list">
-<div class="item"><span class="dot ok"></span><div style="flex:1"><b>Worker 1</b> <span class="pill">Running</span><div class="muted">Benchmark 92 · 712 tests/sec · BLE 31 ms · Battery 81% · Cool</div><div class="bar"><i style="width:57%"></i></div><div class="muted">57% of session work</div></div></div>
-<div class="item"><span class="dot ok"></span><div style="flex:1"><b>Worker 2</b> <span class="pill">Running</span><div class="muted">Benchmark 74 · 536 tests/sec · BLE 45 ms · Battery 67% · Warm</div><div class="bar"><i style="width:43%"></i></div><div class="muted">43% of session work</div></div></div>
-<div class="item"><span class="dot"></span><div style="flex:1"><b>Worker 4</b> <span class="pill">Disconnected</span><div class="muted">Task recovered and reassigned safely</div></div><button type="button" class="btn">Remove</button></div></div></section>
+<section class="view" id="v-workers"><h2 id="workersTitle">Workers</h2>
+<p class="sub" id="workersSub">Real BLE devices only. Approve a joining phone, then it gets real tasks.</p>
+<div id="thisPhoneRole"></div>
+<div class="row" id="roleControls" style="margin-bottom:12px">
+<button type="button" class="btn primary" id="hostToggleBtn2" onclick="toggleHost()">Start / Stop Host</button>
+<button type="button" class="btn" id="findHostBtn" onclick="call('findHost')">Find Host (Worker mode)</button>
+<button type="button" class="btn danger hidden" id="disconnectBtn2" onclick="call('disconnectWorker')">Disconnect from Host</button></div>
+<div id="pendingBox"></div><div class="list" id="workerList"></div></section>
 
-<section class="view" id="v-session"><h2>New Session</h2><p class="sub">Own ESP lab network and local simulator only. No real router password guessing.</p>
-<div class="grid">
-<div class="card"><h3>ESP Lab Network</h3><p class="muted">Your own test network for real handshake timing.</p><div class="mono">WiFiGuard-Lab</div><p><span class="pill"><span class="dot ok"></span>Detected</span></p></div>
-<div class="card"><h3>Simulator</h3><p class="muted">Large range, multiple workers, measured time.</p><div class="mono">8-digit test range</div><p><span class="pill">Local only</span></p></div>
-<div class="card"><h3>Worker Mode</h3><p class="muted">Join a Host over Bluetooth.</p><button type="button" class="btn">Find Host</button></div></div>
-<div class="card"><h3>Session settings</h3><div class="list" style="margin-top:10px">
-<div class="item">Router lockout detection<span class="sp"></span><span class="toggle"><i></i></span></div>
-<div class="item">Auto benchmark new workers<span class="sp"></span><span class="toggle"><i></i></span></div>
-<div class="item">Adaptive workload by speed<span class="sp"></span><span class="toggle"><i></i></span></div>
-<div class="item">Battery and thermal protection<span class="sp"></span><span class="toggle"><i></i></span></div></div>
-<div class="row" style="margin-top:14px"><button type="button" class="btn primary" onclick="show('dashboard')">Start Session</button>
-<button type="button" class="btn">Save Setup</button></div></div></section>
+<section class="view" id="v-session"><h2 id="sessionTitle">New Session</h2>
+<p class="sub" id="sessionSub">Own ESP lab network and local simulator only. No real router password guessing.</p>
+<div id="sessionRoleNote"></div>
+<div class="card"><h3>Wi-Fi scan (real) — apna ESP select karo</h3>
+<p class="muted">ESP ka SSID random ho sakta hai, koi fixed naam lazmi nahi. Scan list mein sab networks dikhenge (strong signal pehle). Apna ESP pehchan kar <b>Select my ESP</b> dabao aur owner confirmation do. Selection sirf lab network label karegi, session simulator par hi chalega.</p>
+<div class="row" style="margin:10px 0"><button type="button" class="btn primary" onclick="scanWifiUi()">Scan Wi-Fi</button>
+<span class="muted" id="wifiMeta"></span></div>
+<div id="selectedEspBox"></div><div id="espConfirm"></div>
+<div class="list" id="wifiList"></div></div>
+<div class="card" style="margin-top:12px"><h3>Router lockout (dono sessions ke liye)</h3>
+<p class="muted">Lockout detect ho to app auto-wait karke phir continue karegi.</p>
+<label class="muted">Lockout after failures (0 = off)</label>
+<input class="search" id="lockAfter" type="number" min="0" value="0">
+<label class="muted">Lockout time ms</label>
+<input class="search" id="lockMs" type="number" min="0" value="2000"></div>
+<div class="card" style="margin-top:12px" id="wlCard"><h3>Word list session (simulator / ESP lab demo)</h3>
+<p class="muted">Apni word list paste ya .txt import karo. Sirf yehi words check honge — numeric range nahi chalega. Candidates sirf app mein set kiye gaye synthetic target ke against check honge, kisi real network par nahi. Duplicates auto-remove honge.</p>
+<label class="muted">Synthetic target credential</label>
+<input class="search" id="wlTarget" type="text" placeholder="e.g. test1234">
+<label class="muted">Word list (one per line)</label>
+<textarea class="search" id="wlWords" rows="8" placeholder="password&#10;12345678&#10;test1234"></textarea>
+<div class="muted" id="wlCount" style="margin-top:6px;font-weight:650">Total words: 0</div>
+<div class="row" style="margin-top:10px">
+<button type="button" class="btn primary" onclick="startWordlist()">Start Wordlist Session</button>
+<button type="button" class="btn" onclick="demoList()">Load Demo List</button>
+<label class="btn" style="display:inline-block">Import .txt<input type="file" accept=".txt,text/plain" style="display:none" onchange="importList(this)"></label>
+<button type="button" class="btn" onclick="$('wlWords').value='';wlMeta()">Clear</button></div></div>
+<div class="card" style="margin-top:12px"><h3>Numeric simulator session</h3>
+<p class="muted">Sirf number range check hoga (masalan 8 digits = 100,000,000 candidates). Agar word list bhari hui hai to ye nahi chalega — pehle word list Clear karo ya Start Wordlist Session dabao.</p>
+<label class="muted">Digits (1–8)</label>
+<input class="search" id="digits" type="number" min="1" max="8" value="4">
+<label class="muted">Synthetic test credential</label>
+<input class="search" id="cred" type="text" inputmode="numeric" placeholder="e.g. 0420">
+<div class="row"><button type="button" class="btn primary" onclick="startSim()">Start Numeric Session</button>
+<button type="button" class="btn" onclick="call('stopAll')">Stop All</button></div></div>
+<div class="muted" id="simMeta" style="margin-top:10px"></div></div></section>
 
-<section class="view" id="v-report"><h2>Report</h2><p class="sub">Security result with clear fix suggestions for the viva and demo.</p>
-<div class="grid">
-<div class="card"><div class="muted">Security score</div><div class="score">42 / 100</div><div class="muted">Weak test password pattern</div></div>
-<div class="card"><div class="muted">Estimated simulator time</div><div class="score">46 days</div><div class="muted">5 workers, 8-digit range</div></div>
-<div class="card"><div class="muted">With lockout</div><div class="score">Much slower</div><div class="muted">Rate limit changes the result</div></div></div>
-<div class="card"><h3>Fix suggestions</h3><div class="list" style="margin-top:10px">
-<div class="item">Use a long, unique Wi-Fi password</div><div class="item">Prefer WPA3 where supported</div>
-<div class="item">Turn WPS off</div><div class="item">Keep router firmware updated</div>
-<div class="item">Enable lockout / rate limiting</div></div>
-<div class="row" style="margin-top:14px"><button type="button" class="btn primary">Export PDF</button><button type="button" class="btn">Export CSV</button></div></div>
-<div class="card" style="margin-top:12px"><h3>Activity</h3><div class="timeline">
-<div class="item">Worker 1 joined and benchmark completed</div><div class="item">Worker 2 joined during session</div>
-<div class="item">Task recovered after disconnect</div><div class="item">Lockout detection checked</div></div></div></section>
+<section class="view" id="v-report"><h2>Report</h2>
+<p class="sub">From the real session on this phone. Nothing is pre-filled.</p>
+<div class="grid" id="rCards"></div>
+<div class="card"><h3>Fix suggestions</h3><div class="list" id="fixList" style="margin-top:10px"></div>
+<div class="row" style="margin-top:14px">
+<button type="button" class="btn primary" onclick="call('exportReport','csv')">Export CSV</button>
+<button type="button" class="btn" onclick="call('exportReport','json')">Export JSON</button>
+<button type="button" class="btn" onclick="shareReportUi()">Share Report</button></div>
+<div class="muted" id="exportMeta" style="margin-top:10px"></div></div>
+<div class="card" style="margin-top:12px"><h3>Activity (real events)</h3><div class="timeline" id="activity"></div></div>
+<div class="card" style="margin-top:12px"><h3>Saved reports</h3><div class="list" id="history" style="margin-top:10px"></div></div>
+</section>
 
-<section class="view" id="v-settings"><h2>Settings</h2><p class="sub">Host behaviour and safety boundary.</p>
-<div class="list">
-<div class="item">Host name<span class="sp"></span><span class="muted">WiFiGuard Host</span></div>
-<div class="item">Join approval required<span class="sp"></span><span class="toggle"><i></i></span></div>
-<div class="item">Foreground service<span class="sp"></span><span class="pill">On</span></div>
-<div class="item">Dashboard refresh<span class="sp"></span><span class="muted">Every 1 second</span></div>
-<div class="item">Safety scope<span class="sp"></span><span class="muted">Simulator + own ESP lab only</span></div>
-<div class="item">About WiFiGuard<span class="sp"></span><span class="muted">University project by Zohaib Asghar</span></div></div></section>
+<section class="view" id="v-settings"><h2>Settings</h2><p class="sub">Real device state and safety boundary.</p>
+<div class="list" id="settingsList"></div>
+<div class="row" style="margin-top:14px">
+<button type="button" class="btn" onclick="call('requestPermissions')">Request Permissions</button>
+<button type="button" class="btn danger" onclick="call('clearHistory')">Clear Saved Reports</button></div></section>
 </main></div></div>
 <nav class="bottomnav" id="bottomNav"></nav>
 <script>
+const B=window.WiFiGuardBackend||null;
 const ICONS={dashboard:'<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',workers:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.8-5.5 6.5-5.5S14.5 16.5 15.5 20M16 5.5a3.5 3.5 0 0 1 0 6M18.5 14.8c1.6.8 2.7 2.4 3.2 5.2"/>',session:'<path d="M12 5v14M5 12h14"/>',report:'<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h6M9 16h6"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>'};
 const NAV=[['dashboard','Dashboard'],['workers','Workers'],['session','Session'],['report','Report'],['settings','Settings']];
-function icon(k){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICONS[k]+'</svg>'}
-document.getElementById('sideNav').innerHTML=NAV.map(n=>'<button type="button" data-v="'+n[0]+'" onclick="show(\''+n[0]+'\')">'+icon(n[0])+n[1]+'</button>').join('');
-document.getElementById('bottomNav').innerHTML=NAV.map(n=>'<button type="button" data-v="'+n[0]+'" onclick="show(\''+n[0]+'\')">'+icon(n[0])+n[1]+'</button>').join('');
-function show(v){document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));document.querySelectorAll('[data-v]').forEach(e=>e.classList.toggle('on',e.dataset.v===v));const t=NAV.find(n=>n[0]===v);document.getElementById('pageTitle').textContent=t?t[1]:'WiFiGuard';window.scrollTo(0,0)}
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=n=>Math.round(Number(n)||0).toLocaleString();
+function icon(k){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">'+ICONS[k]+'</svg>'}
+$('sideNav').innerHTML=NAV.map(n=>'<button type="button" data-v="'+n[0]+'" onclick="show(\''+n[0]+'\')">'+icon(n[0])+n[1]+'</button>').join('');
+$('bottomNav').innerHTML=NAV.map(n=>'<button type="button" data-v="'+n[0]+'" onclick="show(\''+n[0]+'\')">'+icon(n[0])+n[1]+'</button>').join('');
+function show(v){document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));
+document.querySelectorAll('[data-v]').forEach(e=>e.classList.toggle('on',e.dataset.v===v));
+const t=NAV.find(n=>n[0]===v);$('pageTitle').textContent=t?t[1]:'WiFiGuard';window.scrollTo(0,0);refresh()}
+let S=null;
+const _htmlCache={};
+function setHtml(id,html){if(_htmlCache[id]===html)return;_htmlCache[id]=html;const e=$(id);if(e)e.innerHTML=html}
+document.addEventListener('click',e=>{
+ const b=e.target.closest?e.target.closest('[data-esp-index]'):null;
+ if(b){selectEspByIndex(parseInt(b.getAttribute('data-esp-index'),10));return}
+});
+function call(fn,arg){if(!B){alert('Backend only inside the Android app');return}
+ try{const r=arg===undefined?B[fn]():B[fn](arg);const o=typeof r==='string'?JSON.parse(r):r;
+ if(o&&o.error)alert(o.error);
+ if(fn==='exportReport'&&o&&o.ok)$('exportMeta').textContent='Report save ho gaya: '+String(o.path||'').split('/').pop()+' (Share Report se bhej sakte ho)';
+ }catch(e){alert(String(e))} refresh()}
+function shareReportUi(){if(!B)return alert('Backend only inside the Android app');B.shareReport()}
+function toggleHost(){if(!B)return alert('Backend only inside the Android app');
+ call(S&&S.hostRunning?'stopHost':'startHost')}
+function wlWordsArr(){return $('wlWords').value.split(/\n/).map(x=>x.trim()).filter(Boolean)}
+function startSim(){if(!B)return alert('Backend only inside the Android app');
+ if(wlWordsArr().length){alert('Word list bhari hui hai ('+new Set(wlWordsArr()).size+' words). Numeric session nahi chalega. Start Wordlist Session dabao, ya pehle word list Clear karo.');
+  $('wlCard').scrollIntoView({behavior:'smooth',block:'center'});return}
+ const d=parseInt($('digits').value,10),c=$('cred').value.trim();
+ if(!(d>=1&&d<=8))return alert('Digits 1 se 8 ke darmiyan rakho');
+ if(c.length!==d||!/^[0-9]+$/.test(c))return alert('Test credential sirf '+d+' digits ka number hona chahiye');
+ const r=JSON.parse(B.startSimulator(d,c,parseInt($('lockAfter').value,10)||0,parseInt($('lockMs').value,10)||0));
+ if(r.error)alert(r.error);else{show('dashboard')} refresh()}
+function wlMeta(){const a=wlWordsArr().filter(x=>x.length<=64),u=new Set(a).size;
+ $('wlCount').textContent='Total words: '+fmt(u)
+  +(a.length!==u?' unique ('+fmt(a.length)+' lines, duplicates auto-remove)':'')
+  +(u>100000?' — sirf pehle 100,000 words chalenge':'')}
+function demoList(){$('wlWords').value=['password','12345678','qwerty123','letmein','admin123','wifiguard','labtest123','zohaib123','pakistan123','university'].join('\n');wlMeta()}
+function importList(inp){const f=inp.files&&inp.files[0];if(!f)return;const r=new FileReader();
+ r.onload=()=>{$('wlWords').value=String(r.result||'');wlMeta()};r.readAsText(f)}
+function startWordlist(){if(!B)return alert('Backend only inside the Android app');
+ if(!$('wlTarget').value.trim())return alert('Pehle synthetic target credential likho');
+ if(!wlWordsArr().length)return alert('Word list khali hai — words paste ya import karo');
+ const r=JSON.parse(B.startWordlist($('wlTarget').value.trim(),$('wlWords').value,
+  parseInt($('lockAfter').value,10)||0,parseInt($('lockMs').value,10)||0));
+ if(r.error)alert(r.error);else{$('simMeta').textContent='Word list session · Total words: '+fmt(r.totalWords||r.total);show('dashboard')}refresh()}
+document.addEventListener('input',e=>{if(e.target.id==='wlWords')wlMeta()});
+let pendingEsp=null;
+function scanWifiUi(){$('wifiMeta').textContent='Scanning…';call('scanWifi');
+ setTimeout(refresh,1200);setTimeout(refresh,3500)}
+function selectEspByIndex(i){
+ if(!S||!S.wifiScan||!S.wifiScan[i])return;
+ const n=S.wifiScan[i];
+ if(!n.ssid)return alert('Hidden SSID select nahi ho sakta');
+ selectEspPrompt(n.ssid,n.bssid||'')}
+function selectEspPrompt(ssid,bssid){pendingEsp={ssid:ssid,bssid:bssid};
+ $('espConfirm').innerHTML='<div class="card" style="margin:0 0 12px"><h3>Owner confirmation</h3>'
+ +'<p class="muted">Selected: <b>'+esc(pendingEsp.ssid)+'</b> · '+esc(pendingEsp.bssid)+'</p>'
+ +'<label class="row" style="align-items:flex-start"><input type="checkbox" id="ownerConfirm" style="margin-top:4px">'
+ +'<span>Ye mera apna ESP lab network hai, aur main isay WiFiGuard demo ke liye select kar raha hoon.</span></label>'
+ +'<div class="row" style="margin-top:12px"><button type="button" class="btn primary" onclick="confirmSelectEsp()">Confirm — ye mera ESP hai</button>'
+ +'<button type="button" class="btn" onclick="cancelSelectEsp()">Cancel</button></div></div>';
+ $('espConfirm').scrollIntoView({behavior:'smooth',block:'center'})}
+function cancelSelectEsp(){pendingEsp=null;$('espConfirm').innerHTML=''}
+function confirmSelectEsp(){if(!B)return alert('Backend only inside the Android app');
+ if(!pendingEsp)return; if(!$('ownerConfirm').checked)return alert('Pehle owner confirmation tick karo');
+ const r=JSON.parse(B.selectEsp(pendingEsp.ssid,pendingEsp.bssid,true));
+ if(r.error)alert(r.error);else{pendingEsp=null;$('espConfirm').innerHTML=''} refresh()}
+function workerItem(w,pending){
+ return '<div class="item"><span class="dot '+(w.state==='WORKING'||w.state==='IDLE'?'ok':w.state==='DISCONNECTED'?'bad':'warn')+'"></span>'
+ +'<div style="flex:1"><b>'+esc(w.name)+'</b> <span class="pill">'+esc(w.state)+'</span>'
+ +'<div class="muted">'+esc(w.model)+' · Benchmark '+fmt(w.benchmark)+' ops/sec · Rate '+fmt(w.rate)
+ +' tests/sec · Battery '+(w.battery<0?'unknown':w.battery+'%')+(w.charging?' charging':'')
+ +' · Done '+fmt((w.completed||0)+(w.currentChecked||0))+'</div><div class="muted mono">'+esc(w.id)+'</div></div>'
+ +(pending?'<button type="button" class="btn primary" onclick="call(\'approveWorker\',\''+esc(w.id)+'\')">Approve</button>'
+   +'<button type="button" class="btn" onclick="call(\'rejectWorker\',\''+esc(w.id)+'\')">Reject</button>'
+  :'<button type="button" class="btn" onclick="call(\'removeWorker\',\''+esc(w.id)+'\')">Remove</button>')+'</div>'}
+function refresh(){
+ if(!B){$('errBox').innerHTML='<div class="card" style="margin-bottom:12px"><b>Preview only.</b> <span class="muted">Real data comes from the Android backend inside the app. No sample data is shown.</span></div>';return}
+ try{S=JSON.parse(B.getStatusJson())}catch(e){return}
+ const s=S.session,d=S.device,w=S.worker||{};
+ const isWorker=S.role==='worker'||S.role==='worker-searching';
+ const isHost=S.role==='host';
+ // ---- role-aware headings / controls ----
+ $('dashTitle').textContent=isWorker?'Worker Dashboard':isHost?'Host Dashboard':'Dashboard';
+ $('dashSub').textContent=isWorker
+   ?'Ye phone Worker hai. Session Host control karta hai, ye phone sirf apna task karta hai.'
+   :'Real data only. Workers connect over Bluetooth so Wi-Fi stays free for the ESP lab network.';
+ $('workersTitle').textContent=isWorker?'This Phone — Worker':'Workers';
+ $('workersSub').textContent=isWorker
+   ?'Ye phone Host se connected hai. Approve aur task Host ki taraf se ayega.'
+   :'Real BLE devices only. Approve a joining phone, then it gets real tasks.';
+ $('sessionTitle').textContent=isWorker?'Session (Host controls)':'New Session';
+ $('hostSessionControls').classList.toggle('hidden',isWorker);
+ $('liveWorkersCard').classList.toggle('hidden',isWorker);
+ $('hostBtn').classList.toggle('hidden',isWorker);
+ $('workerDisconnectBtn').classList.toggle('hidden',!isWorker);
+ $('hostToggleBtn2').classList.toggle('hidden',isWorker);
+ $('findHostBtn').classList.toggle('hidden',isWorker);
+ $('disconnectBtn2').classList.toggle('hidden',!isWorker);
+ const workerState=S.role==='worker-searching'?'Searching for Host…'
+   :w.working?(w.pausedByHost?'Paused by Host':'Working on Host task')
+   :w.approved?'Approved — task ka wait hai'
+   :S.workerConnected?'Connected — Host approval ka wait hai':'Idle';
+ const taskTotal=Math.max(0,(w.taskEnd||0)-(w.taskStart||0));
+ const taskPct=taskTotal?Math.min(100,(w.taskChecked||0)*100/taskTotal):0;
+ const roleHtml=isWorker
+  ?'<div class="rolebanner"><div class="row"><span class="dot '+(S.workerConnected?'ok':'warn')+'"></span>'
+   +'<b>Connected as Worker</b><span class="pill">'+esc(workerState)+'</span></div>'
+   +'<div class="muted" style="margin-top:8px">'
+   +(w.hostName?'Host: '+esc(w.hostName)+' · ':'')
+   +'Is phone ka kaam: '+fmt(w.totalChecked||0)+' candidates checked'
+   +(taskTotal?' · Current task '+fmt(w.taskChecked||0)+' / '+fmt(taskTotal)+' ('+taskPct.toFixed(1)+'%)':'')
+   +'</div>'
+   +(taskTotal?'<div class="bar"><i style="width:'+taskPct+'%"></i></div>':'')
+   +'<div class="muted">'+esc(w.lastEvent||'')+'</div>'
+   +'<div class="row" style="margin-top:12px"><button type="button" class="btn danger" onclick="call(\'disconnectWorker\')">Disconnect from Host</button></div></div>'
+  :isHost?'<div class="rolebanner"><div class="row"><span class="dot ok"></span><b>Host running</b>'
+   +'<span class="pill">'+S.workers.length+' workers</span>'
+   +(S.pending.length?'<span class="pill">'+S.pending.length+' waiting approval</span>':'')
+   +'</div><div class="muted" style="margin-top:8px">Worker phones Workers tab mein approve karo, phir Session start karo.</div></div>'
+  :'';
+ setHtml('roleBanner',roleHtml);
+ setHtml('thisPhoneRole',isWorker?roleHtml:'');
+ setHtml('sessionRoleNote',isWorker
+  ?'<div class="rolebanner"><b>Ye phone Worker hai.</b><div class="muted" style="margin-top:6px">ESP select aur session start Host phone se hoga. Ye phone Host ka task karega. Neeche scan sirf dekhne ke liye hai.</div></div>':'');
+ setHtml('errBox',S.lastError?'<div class="card" style="margin-bottom:12px"><b>Note:</b> <span class="muted">'+esc(S.lastError)+'</span></div>':'');
+ $('hostPill').innerHTML='<span class="dot '+(isHost||S.workerConnected?'ok':isWorker?'warn':'')+'"></span>'
+  +(isHost?'Host running':S.workerConnected?(w.working?'Worker working':w.approved?'Worker approved':'Worker connected')
+    :S.workerScanning?'Searching host':'Idle');
+ $('hostBtn').textContent=S.hostRunning?'Stop Host':'Start Host';
+ if(isWorker){
+  $('dMode').textContent='Worker mode — session Host control karta hai';
+  $('dRate').textContent=fmt(S.localRate);
+  $('dState').textContent=workerState.toUpperCase();
+  $('dBar').style.width=taskPct+'%';
+  $('dPct').textContent=taskTotal?(taskPct.toFixed(1)+'% of current task · '+fmt(w.taskChecked||0)+' / '+fmt(taskTotal)):'No task yet — Host ke session ka wait hai';
+  $('dTime').textContent='Total checked by this phone: '+fmt(w.totalChecked||0);
+ }else{
+  $('dRate').textContent=fmt(s.ratePerSec);$('dState').textContent=s.found?'MATCH FOUND':s.state;
+  const isWl=s.sessionMode==='wordlist';
+  $('dMode').textContent=!s.id?'No session yet':isWl?('Word list session · Total words: '+fmt(s.totalWords||s.total))
+   :('Numeric simulator session · Total candidates: '+fmt(s.total));
+  const pct=s.total?Math.min(100,s.checked*100/s.total):0;
+  $('dBar').style.width=pct+'%';$('dPct').textContent=pct.toFixed(1)+'% complete · '+fmt(s.checked)+' / '+fmt(s.total)+(isWl?' words':'');
+  $('dTime').textContent='Elapsed '+fmt(s.elapsedSec)+'s'+(s.etaSec>=0?' · ETA '+fmt(s.etaSec)+'s':'')
+    +(s.found?' · Match: '+(s.foundCandidate||('index '+s.foundIndex)):'');
+ }
+ setHtml('dCards',isWorker
+  ?card('Role','Worker',workerState)
+   +card('Host',w.hostName||'—',w.approved?'Approved':'Approval pending')
+   +card('This phone checked',fmt(w.totalChecked||0),'candidates')
+   +card('Bluetooth / Wi-Fi',(S.bluetoothOn?'BT on':'BT off')+' · '+(S.wifiOn?'Wi-Fi on':'Wi-Fi off'),esc(S.currentSsid||'Not connected'))
+  :card('Workers',S.workers.length,S.pending.length+' waiting approval')
+   +card('Tasks',s.tasksDone+' done',s.tasksPending+' pending')
+   +card('Lockouts',s.lockouts,'Auto-wait then continue')
+   +card('Bluetooth / Wi-Fi',(S.bluetoothOn?'BT on':'BT off')+' · '+(S.wifiOn?'Wi-Fi on':'Wi-Fi off'),esc(S.currentSsid||'Not connected')));
+ setHtml('dWorkers',S.workers.length?S.workers.map(x=>workerItem(x,false)).join('')
+  :'<div class="muted">No workers connected. Start Host, then approve a joining phone.</div>');
+ $('dDevice').innerHTML=esc(d.model)+' · Android '+esc(d.android)+' · Battery '+d.battery+'%'+(d.charging?' charging':'')
+  +' · RAM free '+fmt(d.ramFreeMb)+' / '+fmt(d.ramTotalMb)+' MB · Storage free '+fmt(d.storageFreeMb)
+  +' MB · Benchmark '+fmt(S.localBenchmark)+' ops/sec · Local rate '+fmt(S.localRate)+' tests/sec';
+ setHtml('sideLive',isWorker?'<div>This phone · Worker</div><div>'+esc(workerState)+'</div>'
+  :S.workers.length?S.workers.map(x=>'<div>'+esc(x.name)+' · '+esc(x.state)+'</div>').join(''):'No workers');
+ $('sideFoot').textContent=d.model+' · Battery '+d.battery+'%';
+ setHtml('pendingBox',(!isWorker&&S.pending.length)?'<div class="list" style="margin-bottom:12px">'
+  +S.pending.map(x=>workerItem(x,true)).join('')+'</div>':'');
+ setHtml('workerList',isWorker
+  ?'<div class="card"><h3>Worker status</h3><div class="muted" style="margin-top:8px">'
+   +esc(workerState)+(w.hostName?' · Host: '+esc(w.hostName):'')
+   +'<br>Benchmark '+fmt(S.localBenchmark)+' ops/sec · Rate '+fmt(S.localRate)+' tests/sec'
+   +'<br>Battery '+d.battery+'%'+(d.charging?' charging':'')
+   +'<br>Current task: '+(taskTotal?fmt(w.taskChecked||0)+' / '+fmt(taskTotal):'none')
+   +'<br>Total checked: '+fmt(w.totalChecked||0)
+   +(w.lastEvent?'<br>'+esc(w.lastEvent):'')+'</div></div>'
+  :S.workers.length?S.workers.map(x=>workerItem(x,false)).join('')
+  :'<div class="card muted">No approved workers yet. Start Host, dusre phone se Find Host karo, phir yahan approve karo.</div>');
+ $('wifiMeta').textContent=S.wifiScanAt?('Last scan '+new Date(S.wifiScanAt).toLocaleTimeString()+' · '+S.wifiScan.length+' networks'):'Not scanned yet';
+ const sel=S.selectedEsp||{};
+ setHtml('selectedEspBox',sel.ownerConfirmed?'<div class="item sel" style="margin-bottom:12px"><span class="dot ok"></span><div style="flex:1"><b>'+esc(sel.ssid)+'</b> <span class="pill">My ESP Lab — Selected</span>'
+  +'<div class="muted">'+esc(sel.bssid)+' · Owner confirmed</div></div>'
+  +'<button type="button" class="btn" onclick="call(\'clearSelectedEsp\')">Clear</button></div>'
+  :'<div class="muted" style="margin-bottom:12px">Abhi koi ESP select nahi hua. Scan karke list se apna ESP select karo.</div>');
+ setHtml('wifiList',S.wifiScan.length?S.wifiScan.map((n,i)=>{const isSel=sel.ownerConfirmed&&sel.bssid&&n.bssid&&sel.bssid.toLowerCase()===n.bssid.toLowerCase();
+  return '<div class="item'+(isSel?' sel':'')+'"><div style="flex:1;min-width:0"><b>'
+  +esc(n.ssid||'(hidden)')+'</b>'+(n.isLab?' <span class="pill">ESP Lab</span>':'')+(isSel?' <span class="pill">Selected</span>':'')
+  +'<div class="muted">'+esc(n.bssid)+' · '+n.signalDbm+' dBm · '+n.frequencyMhz+' MHz</div>'
+  +'<div class="muted mono">'+esc(n.capabilities)+'</div></div>'
+  +(n.ssid?'<button type="button" class="btn'+(isSel?'':' primary')+'" data-esp-index="'+i+'">'+(isSel?'Selected ✓':'Select my ESP')+'</button>':'')
+  +'</div>'}).join('')
+  :'<div class="muted">No scan results yet. ESP on karo, phone Location ON karo, phir Scan Wi-Fi dabao. List mein sab networks ayenge.</div>');
+ $('simMeta').textContent=isWorker?('Worker mode: '+workerState)
+  :s.id?('Session '+s.id+' · '+(s.sessionMode==='wordlist'?('Word list · Total words: '+fmt(s.totalWords||s.total)):'Numeric simulator')
+   +' · '+s.state+' · checked '+fmt(s.checked)+' / '+fmt(s.total)):'No session yet';
+ setHtml('rCards',card('Session',isWorker?workerState:s.state,s.id||'none')
+  +card('Checked',fmt(isWorker?(w.totalChecked||0):s.checked),
+    (s.sessionMode==='wordlist'?'of '+fmt(s.totalWords||s.total)+' total words':'of '+fmt(s.total)))
+  +card('Result',s.found?'Match found':'No match yet',s.found?'Index '+s.foundIndex:'')
+  +card('Measured rate',fmt(isWorker?S.localRate:s.ratePerSec)+' /sec','Elapsed '+fmt(s.elapsedSec)+'s · Lockouts '+s.lockouts)
+  +card('My ESP Lab',(S.selectedEsp&&S.selectedEsp.ownerConfirmed)?S.selectedEsp.ssid:'Not selected',(S.selectedEsp&&S.selectedEsp.bssid)||'Scan list se select karo'));
+ const caps=((S.selectedEsp&&S.selectedEsp.capabilities)||'').toUpperCase();
+ const fixes=['Use a long, unique Wi-Fi password (13+ characters)'];
+ if(caps){ if(!caps.includes('SAE'))fixes.push('Selected ESP par WPA3/SAE nahi dikha — WPA3 enable karo');
+  if(caps.includes('WPS'))fixes.push('Selected ESP par WPS dikha — WPS off karo');
+  if(caps.includes('WEP')||caps.includes('TKIP'))fixes.push('Purani security (WEP/TKIP) dikhi — WPA2/WPA3 par jao'); }
+ else fixes.push('ESP select karo to us ki security ke hisaab se suggestions ayengi');
+ fixes.push('Keep router firmware updated','Enable lockout / rate limiting');
+ setHtml('fixList',fixes.map(f=>'<div class="item">'+esc(f)+'</div>').join(''));
+ setHtml('activity',S.activity.length?S.activity.slice().reverse().map(a=>{
+   const i=a.indexOf('|');return '<div class="item"><div style="flex:1">'+esc(a.slice(i+1))
+   +'<div class="muted">'+new Date(Number(a.slice(0,i))).toLocaleTimeString()+'</div></div></div>'}).join('')
+  :'<div class="muted">No activity yet</div>');
+ try{const h=JSON.parse(B.historyJson());
+  setHtml('history',h.length?h.map(f=>'<div class="item">'+esc(f.name)+'<span class="sp"></span><span class="muted">'+fmt(f.bytes)+' bytes</span></div>').join('')
+  :'<div class="muted">No saved reports yet</div>')}catch(e){}
+ setHtml('settingsList',
+  row('Role',isWorker?'Worker — '+workerState:isHost?'Host':'Idle (not connected)')
+ +row('Device',d.model)+row('Android',d.android+' (SDK '+d.sdk+')')
+ +row('Battery',d.battery+'%'+(d.charging?' charging':''))+row('Thermal status',d.thermal)
+ +row('Bluetooth',S.bluetoothOn?'On':'Off')+row('Wi-Fi',S.wifiOn?'On':'Off')
+ +row('Permissions','BLE scan '+yn(S.permissions.bleScan)+' · connect '+yn(S.permissions.bleConnect)
+   +' · advertise '+yn(S.permissions.bleAdvertise)+' · location '+yn(S.permissions.location))
+ +row('Safety scope','Simulator only + own ESP selected from scan list with owner confirmation (random SSID ok)')
+ +row('About','WiFiGuard university project by Zohaib Asghar'));
+}
+function card(t,v,sub){return '<div class="card"><div class="muted">'+esc(t)+'</div><div class="stat">'+esc(v)+'</div><div class="muted">'+esc(sub)+'</div></div>'}
+function row(t,v){return '<div class="item">'+esc(t)+'<span class="sp"></span><span class="muted">'+esc(v)+'</span></div>'}
+function yn(b){return b?'granted':'missing'}
 show(new URLSearchParams(location.search).get('screen')||'dashboard');
+refresh();setInterval(refresh,1000);
 </script>
 </body></html>

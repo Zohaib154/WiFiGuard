@@ -103,6 +103,7 @@ public class WorkerRegistry {
         copy.bleLatencyMs = src.bleLatencyMs;
         copy.lastSeenAtMs = src.lastSeenAtMs;
         copy.completedCandidates = src.completedCandidates;
+        copy.currentTaskChecked = src.currentTaskChecked;
         return copy;
     }
 }

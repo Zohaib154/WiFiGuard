@@ -134,6 +134,42 @@ public class WorkScheduler {
         return count;
     }
 
+    /** Cancels every unfinished task (session found/stopped). Late worker
+     *  results for cancelled tasks are rejected by complete(). */
+    public synchronized int cancelPending() {
+        int count = 0;
+        for (Core.SimTask task : tasks) {
+            if (task.state == Core.TaskState.QUEUED
+                    || task.state == Core.TaskState.ASSIGNED
+                    || task.state == Core.TaskState.RUNNING
+                    || task.state == Core.TaskState.INTERRUPTED) {
+                task.state = Core.TaskState.CANCELLED;
+                task.workerId = null;
+                task.leaseExpiresAtMs = 0L;
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /** Requeues unfinished tasks owned by a disconnected/removed worker. */
+    public synchronized int requeueWorker(String workerId) {
+        if (workerId == null) return 0;
+        int count = 0;
+        for (Core.SimTask task : tasks) {
+            if ((task.state == Core.TaskState.ASSIGNED
+                    || task.state == Core.TaskState.RUNNING)
+                    && workerId.equals(task.workerId)) {
+                task.state = Core.TaskState.QUEUED;
+                task.workerId = null;
+                task.leaseExpiresAtMs = 0L;
+                task.progress = 0L;
+                count++;
+            }
+        }
+        return count;
+    }
+
     public synchronized long completedCandidates() {
         long total = 0L;
         for (Core.SimTask task : tasks) {

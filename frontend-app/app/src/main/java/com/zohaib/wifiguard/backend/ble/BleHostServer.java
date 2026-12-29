@@ -58,6 +58,12 @@ public class BleHostServer {
     private final Map<String, Integer> connections = new HashMap<>();
     /** deviceAddress -> whether CCCD notifications are enabled. */
     private final Map<String, Boolean> notifying = new HashMap<>();
+    /** deviceAddress -> negotiated ATT MTU (default 23). */
+    private final Map<String, Integer> mtus = new HashMap<>();
+    /** Per-device notify queue; one notification in flight per device.
+     *  Firing notifyCharacteristicChanged in a tight loop drops chunks. */
+    private final Map<String, java.util.ArrayDeque<byte[]>> notifyQueues = new HashMap<>();
+    private final Map<String, Boolean> notifyInFlight = new HashMap<>();
 
     private boolean started = false;
 
@@ -150,25 +156,77 @@ public class BleHostServer {
         gattServer = null;
         connections.clear();
         notifying.clear();
+        mtus.clear();
+        notifyQueues.clear();
+        notifyInFlight.clear();
         notifyCharacteristic = null;
         started = false;
     }
 
-    /** Notify one connected worker. Returns true if the send was initiated. */
+    /** Queues one notification for a worker; drained one at a time as
+     *  onNotificationSent arrives, so large chunked payloads are not dropped. */
     public boolean send(String deviceAddress, byte[] data) {
         if (deviceAddress == null || data == null) return false;
         synchronized (monitor) {
             if (!started || gattServer == null || notifyCharacteristic == null) return false;
             if (!Boolean.TRUE.equals(notifying.get(deviceAddress))) return false;
             if (!connections.containsKey(deviceAddress)) return false;
+            java.util.ArrayDeque<byte[]> q = notifyQueues.get(deviceAddress);
+            if (q == null) { q = new java.util.ArrayDeque<>(); notifyQueues.put(deviceAddress, q); }
+            q.add(data);
+        }
+        drainNotify(deviceAddress);
+        return true;
+    }
+
+    private void drainNotify(String deviceAddress) {
+        byte[] next;
+        synchronized (monitor) {
+            if (Boolean.TRUE.equals(notifyInFlight.get(deviceAddress))) return;
+            java.util.ArrayDeque<byte[]> q = notifyQueues.get(deviceAddress);
+            if (q == null || q.isEmpty()) return;
+            if (!started || gattServer == null || notifyCharacteristic == null) { q.clear(); return; }
+            next = q.poll();
+            notifyInFlight.put(deviceAddress, Boolean.TRUE);
             try {
-                notifyCharacteristic.setValue(data);
-                return gattServer.notifyCharacteristicChanged(
+                notifyCharacteristic.setValue(next);
+                boolean ok = gattServer.notifyCharacteristicChanged(
                         deviceOf(deviceAddress), notifyCharacteristic, false);
+                if (!ok) {
+                    // Stack busy/refused: retry shortly instead of dropping.
+                    q.addFirst(next);
+                    notifyInFlight.put(deviceAddress, Boolean.FALSE);
+                    new Thread(() -> {
+                        try { Thread.sleep(30); } catch (InterruptedException ignored) {}
+                        drainNotify(deviceAddress);
+                    }).start();
+                }
             } catch (SecurityException e) {
-                return false;
+                notifyInFlight.put(deviceAddress, Boolean.FALSE);
             }
         }
+    }
+
+    /** Negotiated ATT MTU for a worker (23 until negotiated). */
+    public int mtuFor(String deviceAddress) {
+        synchronized (monitor) {
+            Integer m = mtus.get(deviceAddress);
+            return m == null ? 23 : m;
+        }
+    }
+
+    /** Drops one worker connection (reject/remove). */
+    public void disconnect(String deviceAddress) {
+        synchronized (monitor) {
+            notifyQueues.remove(deviceAddress);
+            notifyInFlight.remove(deviceAddress);
+            notifying.remove(deviceAddress);
+            mtus.remove(deviceAddress);
+            connections.remove(deviceAddress);
+        }
+        try {
+            if (gattServer != null) gattServer.cancelConnection(deviceOf(deviceAddress));
+        } catch (Exception ignored) {}
     }
 
     /** Notify all connected, subscribed workers. Returns number of successful sends. */
@@ -227,9 +285,26 @@ public class BleHostServer {
                 synchronized (monitor) {
                     removed = connections.remove(addr) != null;
                     notifying.remove(addr);
+                    mtus.remove(addr);
+                    notifyQueues.remove(addr);
+                    notifyInFlight.remove(addr);
                 }
                 if (removed) safeDisconnected(addr);
             }
+        }
+
+        @Override
+        public void onNotificationSent(BluetoothDevice device, int status) {
+            if (device == null || device.getAddress() == null) return;
+            String addr = device.getAddress();
+            synchronized (monitor) { notifyInFlight.put(addr, Boolean.FALSE); }
+            drainNotify(addr);
+        }
+
+        @Override
+        public void onMtuChanged(BluetoothDevice device, int mtu) {
+            if (device == null || device.getAddress() == null) return;
+            synchronized (monitor) { mtus.put(device.getAddress(), mtu); }
         }
 
         @Override

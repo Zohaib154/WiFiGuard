@@ -24,6 +24,7 @@ public final class Core {
         public String thermalStatus = "unknown";
         public long bleLatencyMs = -1, lastSeenAtMs;
         public long completedCandidates;
+        public long currentTaskChecked; // in-progress, not yet in completedCandidates
         public WorkerInfo(String workerId, String displayName, String deviceModel) {
             this.workerId = workerId; this.displayName = displayName; this.deviceModel = deviceModel;
             this.lastSeenAtMs = System.currentTimeMillis();

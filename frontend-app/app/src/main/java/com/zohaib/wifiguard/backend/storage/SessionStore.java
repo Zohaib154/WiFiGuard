@@ -13,16 +13,24 @@ public class SessionStore {
     public SessionStore(File dir) { this.dir = dir; if (!dir.exists()) dir.mkdirs(); }
 
     public synchronized File saveReport(Core.SessionInfo s, List<Core.WorkerInfo> workers) throws Exception {
+        return saveReport(s, workers, new ReportGenerator.Extras());
+    }
+    public synchronized File saveReport(Core.SessionInfo s, List<Core.WorkerInfo> workers,
+                                        ReportGenerator.Extras x) throws Exception {
         File f = new File(dir, "session-" + s.sessionId + ".json");
         try (FileOutputStream out = new FileOutputStream(f)) {
-            out.write(ReportGenerator.toJson(s, workers).getBytes(StandardCharsets.UTF_8));
+            out.write(ReportGenerator.toJson(s, workers, x).getBytes(StandardCharsets.UTF_8));
         }
         return f;
     }
     public synchronized File saveCsv(Core.SessionInfo s, List<Core.WorkerInfo> workers) throws Exception {
+        return saveCsv(s, workers, new ReportGenerator.Extras());
+    }
+    public synchronized File saveCsv(Core.SessionInfo s, List<Core.WorkerInfo> workers,
+                                     ReportGenerator.Extras x) throws Exception {
         File f = new File(dir, "session-" + s.sessionId + ".csv");
         try (FileOutputStream out = new FileOutputStream(f)) {
-            out.write(ReportGenerator.toCsv(s, workers).getBytes(StandardCharsets.UTF_8));
+            out.write(ReportGenerator.toCsv(s, workers, x).getBytes(StandardCharsets.UTF_8));
         }
         return f;
     }

@@ -119,16 +119,13 @@ public class MessageProtocol {
         private final ArrayDeque<String> idOrder = new ArrayDeque<String>(MAX_IDS);
         private final java.util.HashSet<String> seenIds = new java.util.HashSet<String>();
 
-        /** Returns true if the message is new; false for duplicate ids or non-increasing sequences. */
+        /** Returns true if the message id is new. Sequence is not used:
+         *  it resets when a phone app restarts, which must not drop HELLO. */
         public synchronized boolean accept(Core.Message m) {
             if (m == null || m.messageId == null || m.workerId == null) {
                 return false;
             }
             if (seenIds.contains(m.messageId)) {
-                return false;
-            }
-            Long last = lastSequenceByWorker.get(m.workerId);
-            if (last != null && m.sequence <= last.longValue()) {
                 return false;
             }
             seenIds.add(m.messageId);

@@ -4,12 +4,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * MTU-aware chunking with 4-byte headers: [indexHi, indexLo, totalHi, totalLo].
+ * MTU-aware chunking with 6-byte headers: [msgHi, msgLo, indexHi, indexLo, totalHi, totalLo].
+ * The message id lets the reassembler drop a partial message when a new one starts.
  * Payload per chunk = max(1, mtuPayload - 4).
  */
 public class Chunking {
 
-    private static final int HEADER_LEN = 4;
+    private static final int HEADER_LEN = 6;
+    private static final java.util.concurrent.atomic.AtomicInteger NEXT_MSG_ID =
+            new java.util.concurrent.atomic.AtomicInteger(1);
 
     private Chunking() { }
 
@@ -29,6 +32,7 @@ public class Chunking {
             throw new IllegalArgumentException("too many chunks for 16-bit count: " + total);
         }
         List<byte[]> chunks = new ArrayList<byte[]>(total);
+        int msgId = NEXT_MSG_ID.getAndIncrement() & 0xFFFF;
         int offset = 0;
         for (int index = 0; index < total; index++) {
             int len = Math.min(payloadPerChunk, data.length - offset);
@@ -36,10 +40,12 @@ public class Chunking {
                 len = 0;
             }
             byte[] chunk = new byte[HEADER_LEN + len];
-            chunk[0] = (byte) ((index >> 8) & 0xFF);
-            chunk[1] = (byte) (index & 0xFF);
-            chunk[2] = (byte) ((total >> 8) & 0xFF);
-            chunk[3] = (byte) (total & 0xFF);
+            chunk[0] = (byte) ((msgId >> 8) & 0xFF);
+            chunk[1] = (byte) (msgId & 0xFF);
+            chunk[2] = (byte) ((index >> 8) & 0xFF);
+            chunk[3] = (byte) (index & 0xFF);
+            chunk[4] = (byte) ((total >> 8) & 0xFF);
+            chunk[5] = (byte) (total & 0xFF);
             if (len > 0) {
                 System.arraycopy(data, offset, chunk, HEADER_LEN, len);
             }
@@ -53,6 +59,7 @@ public class Chunking {
     public static class Reassembler {
 
         private int expectedTotal = -1;
+        private int expectedMsgId = -1;
         private int receivedCount;
         private byte[][] parts;
         private boolean[] seen;
@@ -62,18 +69,16 @@ public class Chunking {
             if (chunk == null || chunk.length < HEADER_LEN) {
                 return null;
             }
-            int index = ((chunk[0] & 0xFF) << 8) | (chunk[1] & 0xFF);
-            int total = ((chunk[2] & 0xFF) << 8) | (chunk[3] & 0xFF);
+            int msgId = ((chunk[0] & 0xFF) << 8) | (chunk[1] & 0xFF);
+            int index = ((chunk[2] & 0xFF) << 8) | (chunk[3] & 0xFF);
+            int total = ((chunk[4] & 0xFF) << 8) | (chunk[5] & 0xFF);
             if (total < 1 || index >= total) {
                 return null;
             }
-            if (expectedTotal < 0) {
-                expectedTotal = total;
-                parts = new byte[total][];
-                seen = new boolean[total];
-                receivedCount = 0;
-            } else if (expectedTotal != total) {
+            if (expectedTotal < 0 || expectedMsgId != msgId || expectedTotal != total) {
+                // New message (or first chunk): drop any partial previous one.
                 reset();
+                expectedMsgId = msgId;
                 expectedTotal = total;
                 parts = new byte[total][];
                 seen = new boolean[total];
@@ -107,6 +112,7 @@ public class Chunking {
 
         public synchronized void reset() {
             expectedTotal = -1;
+            expectedMsgId = -1;
             receivedCount = 0;
             parts = null;
             seen = null;

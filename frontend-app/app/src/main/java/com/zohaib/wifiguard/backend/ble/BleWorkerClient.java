@@ -9,6 +9,8 @@ import android.bluetooth.BluetoothGattCharacteristic;
 import android.bluetooth.BluetoothGattDescriptor;
 import android.bluetooth.BluetoothGattService;
 import android.bluetooth.BluetoothManager;
+import android.bluetooth.BluetoothProfile;
+import android.bluetooth.le.BluetoothLeScanner;
 import android.bluetooth.le.ScanCallback;
 import android.bluetooth.le.ScanFilter;
 import android.bluetooth.le.ScanResult;
@@ -16,264 +18,299 @@ import android.bluetooth.le.ScanSettings;
 import android.content.Context;
 import android.os.ParcelUuid;
 
+import java.util.ArrayDeque;
 import java.util.Collections;
+import java.util.List;
+import java.util.Queue;
 import java.util.UUID;
 
-/**
- * BLE GATT worker (central) client for WiFiGuard sessions. Scans for the host service,
- * connects, requests MTU 247, discovers services, subscribes to notifications on
- * NOTIFY_UUID, and writes outbound data to WRITE_UUID.
- */
 @SuppressLint("MissingPermission")
 public class BleWorkerClient {
-
-    private static final UUID CCCD_UUID =
-            UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
-    private static final int TARGET_MTU = 247;
 
     public interface Listener {
         void onMessage(byte[] data);
         void onConnected();
         void onDisconnected();
+        default void onScanTimeout() { onDisconnected(); }
     }
+
+    private static final UUID CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
 
     private final Context context;
     private final Listener listener;
-    private final Object monitor = new Object();
+    private final BluetoothAdapter adapter;
 
-    private BluetoothAdapter adapter;
-    private android.bluetooth.le.BluetoothLeScanner scanner;
     private BluetoothGatt gatt;
-    private BluetoothGattCharacteristic writeCharacteristic;
     private volatile boolean connected = false;
-    private boolean scanning = false;
-    private boolean stopped = false;
+    private volatile boolean connecting = false;
+    private volatile boolean shuttingDown = false;
+    private volatile int mtu = 23;
+    private volatile boolean notifyEnabled = false;
+
+    private final Object writeLock = new Object();
+    private final Queue<byte[]> writeQueue = new ArrayDeque<>();
+    private boolean writeInProgress = false;
+
+    private BluetoothLeScanner scanner;
 
     public BleWorkerClient(Context ctx, Listener listener) {
         this.context = ctx.getApplicationContext();
         this.listener = listener;
-    }
-
-    public boolean scanAndConnect() {
-        synchronized (monitor) {
-            if (connected || scanning) return true;
-            BluetoothManager manager =
-                    (BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE);
-            if (manager == null) return false;
-            adapter = manager.getAdapter();
-            if (adapter == null || !adapter.isEnabled()) return false;
-            scanner = adapter.getBluetoothLeScanner();
-            if (scanner == null) return false;
-            stopped = false;
-            try {
-                ScanFilter filter = new ScanFilter.Builder()
-                        .setServiceUuid(new ParcelUuid(BleHostServer.SERVICE_UUID))
-                        .build();
-                ScanSettings settings = new ScanSettings.Builder()
-                        .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
-                        .build();
-                scanner.startScan(Collections.singletonList(filter), settings, scanCallback);
-                scanning = true;
-                return true;
-            } catch (SecurityException e) {
-                scanning = false;
-                return false;
-            }
-        }
-    }
-
-    public boolean send(byte[] data) {
-        if (data == null || data.length == 0) return false;
-        synchronized (monitor) {
-            if (!connected || gatt == null || writeCharacteristic == null) return false;
-            try {
-                int mtu = gatt.getMtu() > 0 ? gatt.getMtu() : 23;
-                int maxPayload = mtu - 3;
-                int offset = 0;
-                while (offset < data.length) {
-                    int len = Math.min(maxPayload, data.length - offset);
-                    byte[] chunk = new byte[len];
-                    System.arraycopy(data, offset, chunk, 0, len);
-                    writeCharacteristic.setValue(chunk);
-                    writeCharacteristic.setWriteType(
-                            BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
-                    if (!gatt.writeCharacteristic(writeCharacteristic)) return false;
-                    offset += len;
-                }
-                return true;
-            } catch (SecurityException e) {
-                return false;
-            }
-        }
-    }
-
-    public void disconnect() {
-        BluetoothGatt toClose;
-        synchronized (monitor) {
-            stopped = true;
-            stopScanLocked();
-            toClose = gatt;
-            gatt = null;
-            writeCharacteristic = null;
-            connected = false;
-        }
-        if (toClose != null) {
-            try {
-                toClose.disconnect();
-                toClose.close();
-            } catch (SecurityException ignored) {
-            }
-        }
-    }
-
-    public boolean isConnected() {
-        synchronized (monitor) {
-            return connected;
-        }
-    }
-
-    private void stopScanLocked() {
-        if (scanning && scanner != null) {
-            try {
-                scanner.stopScan(scanCallback);
-            } catch (SecurityException ignored) {
-            }
-        }
-        scanning = false;
+        BluetoothManager manager = (BluetoothManager) this.context.getSystemService(Context.BLUETOOTH_SERVICE);
+        this.adapter = manager != null ? manager.getAdapter() : null;
     }
 
     private final ScanCallback scanCallback = new ScanCallback() {
         @Override
         public void onScanResult(int callbackType, ScanResult result) {
-            BluetoothDevice device = result == null ? null : result.getDevice();
-            if (device == null || device.getAddress() == null) return;
-            boolean proceed;
-            synchronized (monitor) {
-                if (stopped || connected || !scanning) return;
-                proceed = true;
-                stopScanLocked();
-            }
-            if (!proceed) return;
-            try {
-                synchronized (monitor) {
-                    gatt = device.connectGatt(context, false, gattCallback,
-                            BluetoothDevice.TRANSPORT_LE);
-                    if (gatt == null) safeDisconnected();
-                }
-            } catch (SecurityException e) {
-                safeDisconnected();
-            }
+            stopScan();
+            connecting = true;
+            gatt = result.getDevice().connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE);
         }
 
         @Override
         public void onScanFailed(int errorCode) {
-            synchronized (monitor) {
-                scanning = false;
-            }
+            connecting = false;
         }
     };
 
-    private final BluetoothGattCallback gattCallback = new BluetoothGattCallback() {
+    private void stopScan() {
+        if (scanner != null) {
+            try {
+                scanner.stopScan(scanCallback);
+            } catch (Exception ignored) {
+            }
+            scanner = null;
+        }
+    }
 
+    private final BluetoothGattCallback gattCallback = new BluetoothGattCallback() {
         @Override
         public void onConnectionStateChange(BluetoothGatt g, int status, int newState) {
-            if (newState == BluetoothGatt.STATE_CONNECTED) {
-                try {
-                    g.requestMtu(TARGET_MTU);
-                } catch (SecurityException e) {
-                    safeDisconnected();
+            if (newState == BluetoothProfile.STATE_CONNECTED) {
+                g.requestMtu(247);
+            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                boolean wasConnected = connected;
+                connected = false;
+                connecting = false;
+                notifyEnabled = false;
+                mtu = 23;
+                synchronized (writeLock) {
+                    writeQueue.clear();
+                    writeInProgress = false;
                 }
-            } else if (newState == BluetoothGatt.STATE_DISCONNECTED) {
-                boolean wasConnected;
-                synchronized (monitor) {
-                    wasConnected = connected;
-                    connected = false;
-                    writeCharacteristic = null;
-                }
-                if (wasConnected || !stopped) safeDisconnected();
+                closeGatt(); // always: a stale gatt blocks every reconnect
+                if (!shuttingDown && wasConnected && listener != null) listener.onDisconnected();
+                shuttingDown = false;
             }
         }
 
         @Override
-        public void onMtuChanged(BluetoothGatt g, int mtu, int status) {
-            try {
-                if (!g.discoverServices()) safeDisconnected();
-            } catch (SecurityException e) {
-                safeDisconnected();
+        public void onMtuChanged(BluetoothGatt g, int newMtu, int status) {
+            if (status == BluetoothGatt.GATT_SUCCESS) {
+                mtu = newMtu;
+            }
+            if (gatt != null) {
+                gatt.discoverServices();
             }
         }
 
         @Override
         public void onServicesDiscovered(BluetoothGatt g, int status) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                safeDisconnected();
+                disconnectInternal();
                 return;
             }
-            BluetoothGattService service = g.getService(BleHostServer.SERVICE_UUID);
-            if (service == null) {
-                safeDisconnected();
+            BluetoothGattService svc = g.getService(BleHostServer.SERVICE_UUID);
+            if (svc == null) {
+                disconnectInternal();
                 return;
             }
-            BluetoothGattCharacteristic notify = service.getCharacteristic(
-                    BleHostServer.NOTIFY_UUID);
-            writeCharacteristic = service.getCharacteristic(BleHostServer.WRITE_UUID);
-            if (notify == null || writeCharacteristic == null) {
-                safeDisconnected();
+            BluetoothGattCharacteristic notifyChar = svc.getCharacteristic(BleHostServer.NOTIFY_UUID);
+            if (notifyChar == null) {
+                disconnectInternal();
                 return;
             }
-            try {
-                g.setCharacteristicNotification(notify, true);
-                BluetoothGattDescriptor cccd = notify.getDescriptor(CCCD_UUID);
-                if (cccd == null) {
-                    safeDisconnected();
-                    return;
-                }
-                cccd.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
-                if (!g.writeDescriptor(cccd)) safeDisconnected();
-            } catch (SecurityException e) {
-                safeDisconnected();
+            if (!g.setCharacteristicNotification(notifyChar, true)) {
+                disconnectInternal();
+                return;
+            }
+            BluetoothGattDescriptor cccd = notifyChar.getDescriptor(CCCD_UUID);
+            if (cccd == null) {
+                disconnectInternal();
+                return;
+            }
+            cccd.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+            if (!g.writeDescriptor(cccd)) {
+                disconnectInternal();
             }
         }
 
         @Override
-        public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor descriptor,
-                                      int status) {
-            if (BleHostServer.NOTIFY_UUID.equals(
-                    descriptor.getCharacteristic().getUuid())
-                    && status == BluetoothGatt.GATT_SUCCESS) {
-                synchronized (monitor) {
+        public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor descriptor, int status) {
+            if (CCCD_UUID.equals(descriptor.getUuid())) {
+                if (status == BluetoothGatt.GATT_SUCCESS) {
+                    notifyEnabled = true;
                     connected = true;
+                    connecting = false;
+                    if (listener != null) listener.onConnected();
+                } else {
+                    disconnectInternal();
                 }
-                safeConnected();
-            } else if (status != BluetoothGatt.GATT_SUCCESS) {
-                safeDisconnected();
             }
         }
 
         @Override
-        public void onCharacteristicChanged(BluetoothGatt g,
-                                            BluetoothGattCharacteristic characteristic,
-                                            byte[] value) {
-            if (BleHostServer.NOTIFY_UUID.equals(characteristic.getUuid()) && value != null) {
-                try {
-                    listener.onMessage(value);
-                } catch (Exception ignored) {
+        public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic characteristic, int status) {
+            if (BleHostServer.WRITE_UUID.equals(characteristic.getUuid())) {
+                synchronized (writeLock) {
+                    writeInProgress = false;
                 }
+                if (status == BluetoothGatt.GATT_SUCCESS) {
+                    drainWriteQueue();
+                } else {
+                    synchronized (writeLock) {
+                        writeQueue.clear();
+                    }
+                }
+            }
+        }
+
+        @Override
+        public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic characteristic, byte[] value) {
+            handleNotification(characteristic, value);
+        }
+
+        @Override
+        @Deprecated
+        public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic characteristic) {
+            handleNotification(characteristic, characteristic.getValue());
+        }
+
+        private void handleNotification(BluetoothGattCharacteristic characteristic, byte[] value) {
+            if (value != null && BleHostServer.NOTIFY_UUID.equals(characteristic.getUuid()) && listener != null) {
+                listener.onMessage(value);
             }
         }
     };
 
-    private void safeConnected() {
+    public boolean scanAndConnect() {
+        if (adapter == null || !adapter.isEnabled() || gatt != null) {
+            return false;
+        }
+        scanner = adapter.getBluetoothLeScanner();
+        if (scanner == null) {
+            return false;
+        }
+        ScanFilter filter = new ScanFilter.Builder()
+                .setServiceUuid(ParcelUuid.fromString(BleHostServer.SERVICE_UUID.toString()))
+                .build();
+        ScanSettings settings = new ScanSettings.Builder()
+                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                .build();
+        connecting = true;
         try {
-            listener.onConnected();
-        } catch (Exception ignored) {
+            scanner.startScan(Collections.singletonList(filter), settings, scanCallback);
+            new Thread(() -> {
+                try { Thread.sleep(30000); } catch (InterruptedException ignored) {}
+                if (connecting && !connected && gatt == null) {
+                    stopScan();
+                    connecting = false;
+                    if (listener != null) listener.onScanTimeout();
+                }
+            }).start();
+            return true;
+        } catch (Exception e) {
+            connecting = false;
+            return false;
         }
     }
 
-    private void safeDisconnected() {
-        try {
-            listener.onDisconnected();
-        } catch (Exception ignored) {
+    public boolean send(byte[] data) {
+        if (!isConnected() || data == null || data.length == 0) {
+            return false;
         }
+        // Caller already chunked to (mtu - 3). Queue as-is: re-splitting
+        // here would cut chunk headers and corrupt reassembly.
+        synchronized (writeLock) {
+            writeQueue.add(data);
+        }
+        drainWriteQueue();
+        return true;
+    }
+
+    private void drainWriteQueue() {
+        if (gatt == null || !connected) {
+            synchronized (writeLock) {
+                writeQueue.clear();
+            }
+            return;
+        }
+        byte[] next;
+        synchronized (writeLock) {
+            if (writeInProgress || writeQueue.isEmpty()) {
+                return;
+            }
+            next = writeQueue.poll();
+            writeInProgress = true;
+        }
+        BluetoothGattService svc = gatt.getService(BleHostServer.SERVICE_UUID);
+        BluetoothGattCharacteristic writeChar = svc != null ? svc.getCharacteristic(BleHostServer.WRITE_UUID) : null;
+        boolean ok = false;
+        if (writeChar != null) {
+            writeChar.setValue(next);
+            writeChar.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+            ok = gatt.writeCharacteristic(writeChar);
+        }
+        if (!ok) {
+            synchronized (writeLock) {
+                writeInProgress = false;
+                writeQueue.clear();
+            }
+        }
+    }
+
+    public void disconnect() {
+        disconnectInternal();
+    }
+
+    private void disconnectInternal() {
+        connected = false;
+        connecting = false;
+        notifyEnabled = false;
+        synchronized (writeLock) {
+            writeQueue.clear();
+            writeInProgress = false;
+        }
+        if (gatt != null) {
+            shuttingDown = true;
+            try {
+                gatt.disconnect();
+            } catch (Exception ignored) {
+            }
+            closeGatt();
+            shuttingDown = false;
+        }
+        if (listener != null) {
+            listener.onDisconnected();
+        }
+    }
+
+    private void closeGatt() {
+        if (gatt != null) {
+            try {
+                gatt.close();
+            } catch (Exception ignored) {
+            }
+            gatt = null;
+        }
+    }
+
+    public boolean isConnected() {
+        return connected && notifyEnabled && gatt != null;
+    }
+
+    public int currentMtu() {
+        return mtu;
     }
 }

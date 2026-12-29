@@ -95,12 +95,12 @@ public class RouterSimulator {
         if (index < 0 || index >= pow10(digits)) {
             throw new IllegalArgumentException("index out of range for digit count");
         }
-        StringBuilder sb = new StringBuilder(digits);
+        char[] out = new char[digits];
         for (int i = digits - 1; i >= 0; i--) {
-            sb.append((char) ('0' + (int) (index % 10L)));
+            out[i] = (char) ('0' + (int) (index % 10L));
             index /= 10L;
         }
-        return sb.toString();
+        return new String(out);
     }
 
     private static long pow10(int digits) {
@@ -112,11 +112,14 @@ public class RouterSimulator {
     }
 
     /**
-     * ESP lab targeting is allowed ONLY for SSIDs with the WiFiGuard-Lab- prefix
-     * AND explicit owner confirmation.
+     * ESP lab selection: the ESP may broadcast a random SSID, so no name
+     * prefix is required. The user must pick the network from the real scan
+     * list and explicitly confirm it is their own ESP lab. This only labels
+     * the lab network for the simulator demo; the app never guesses
+     * passwords against a real network.
      */
     public static boolean isEspLabAllowed(String ssid, boolean ownerConfirmedLab) {
-        return ownerConfirmedLab && ssid != null && ssid.startsWith("WiFiGuard-Lab-");
+        return ownerConfirmedLab && ssid != null && !ssid.trim().isEmpty();
     }
 
     /** Tracks lockouts and applies exponential backoff waits. */

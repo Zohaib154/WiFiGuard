@@ -55,12 +55,12 @@ Host start
 
 | File | Model |
 |---|---|
-| simulator/RouterSimulator.java (+LockoutDetector) | CanTrust Claude Haiku 5.5 |
+| simulator/RouterSimulator.java (+LockoutDetector) | NVIDIA-155 GLM (CanTrust all keys HTTP 500) |
 | engine/WorkScheduler.java | NVIDIA GLM |
 | protocol/MessageProtocol.java + Chunking.java | NVIDIA (Tech) GLM |
-| engine/SessionManager.java + WorkerRegistry.java | AnyAPI |
+| engine/SessionManager.java + WorkerRegistry.java | NVIDIA GLM (AnyAPI 429/model errors) |
 | engine/BenchmarkEngine.java + report/ReportGenerator.java | Cloudflare Llama |
-| ble/BleHostServer.java + BleWorkerClient.java | xKiro |
+| ble/BleHostServer.java + BleWorkerClient.java | NVIDIA-Tech GLM (xKiro permission denied) |
 | core/Core.java, bridge, services, storage, integration | Muse (integrator) |
 
 ## Rules
@@ -70,3 +70,13 @@ Host start
 - Every rate measured, never fabricated.
 - Duplicate results safe: task IDs + leases + message sequence/dedupe.
 - Laptop portable exe later: same protocol, worker role only.
+
+## Status 2026-12-29
+
+- Backend integrated into frontend-app, WebView bridge `WiFiGuardBackend`.
+- Compile pass (36 classes), 21/21 JVM tests pass (simulator, lockout auto-wait,
+  ESP-lab guard, scheduler leases/dedupe, protocol, chunking, benchmark, report).
+- APK `frontend-app/build/WiFiGuard-backend.apk` 111 KB, signature verified.
+- Not yet proven: real BLE Host/Worker on phones, ESP lab session, laptop exe.
+- Integrator fixes: ReportGenerator missing ArrayList import; candidateForIndex
+  digit order (model redo timed out).

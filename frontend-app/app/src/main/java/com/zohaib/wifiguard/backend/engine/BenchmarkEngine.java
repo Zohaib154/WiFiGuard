@@ -1,28 +1,21 @@
 package com.zohaib.wifiguard.backend.engine;
-
 import com.zohaib.wifiguard.backend.core.Core;
-
 public class BenchmarkEngine {
-    public static class Result {
-        public double opsPerSec;
-        public long durationMs;
-        public long operations;
-    }
-
+    public static class Result { public double opsPerSec; public long durationMs; public long operations; }
     public static Result run(long durationMs) {
-        Result result = new Result();
-        long start = System.nanoTime();
-        long operations = 0;
-        while (System.nanoTime() - start < durationMs * 1000000) {
-            operations++;
+        Result r = new Result(); long start = System.nanoTime(); long ops = 0; long x = 0x9e3779b97f4a7c15L;
+        long limit = durationMs * 1000000L;
+        while (System.nanoTime() - start < limit) {
+            for (int i = 0; i < 1000; i++) { x ^= x << 13; x ^= x >>> 7; x ^= x << 17; x += ops + i; }
+            ops += 1000;
         }
-        result.opsPerSec = operations / (durationMs * 1.0 / 1000);
-        result.durationMs = durationMs;
-        result.operations = operations;
-        return result;
+        if (x == 42) System.out.println(x);
+        r.operations = ops; r.durationMs = durationMs;
+        r.opsPerSec = durationMs > 0 ? ops / (durationMs / 1000.0) : 0;
+        return r;
     }
-
     public static double efficiencyScore(Core.WorkerInfo w) {
-        return (w.benchmarkOpsPerSec / (w.lastRatePerSec * 1.0)) * 100;
+        if (w == null || w.lastRatePerSec <= 0) return 0;
+        return (w.benchmarkOpsPerSec / w.lastRatePerSec) * 100;
     }
 }
